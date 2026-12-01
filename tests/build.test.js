@@ -8,12 +8,35 @@ import { checkAndRebuild } from '../lib/rebuild.js';
 import { GET } from '../api/rebuild.js';
 import { companions, damageSkins, fakeFetch, mapSkins, tftJson } from './fixtures.js';
 
-const metadata = { version: '16.23.8418428+branch.releases-16-23.content.release' };
+const live = { version: '16.23.8418428+branch.releases-16-23.content.release' };
+const pbeMeta = { version: '16.24.8427975+branch.main.content.beta' };
+
+/** PBE running the same set as live (fixture tops out at TFTSet18). */
+function samePbe() {
+  return tftJson();
+}
+
+/** PBE already running Set 19. */
+function newerPbe() {
+  const tft = tftJson();
+  tft.setData.push({
+    number: 19,
+    mutator: 'TFTSet19',
+    name: 'Set19',
+    champions: [{ apiName: 'TFT19_Lux', name: 'Lux', cost: 3, traits: [], tileIcon: 'assets/characters/tft19_lux/hud/tft19_lux_square.tex' }],
+    traits: [],
+    items: [],
+    augments: [],
+  });
+  return tft;
+}
 
 function upstream(extra = {}) {
   return fakeFetch({
-    'latest/content-metadata.json': metadata,
+    'latest/content-metadata.json': live,
+    'pbe/content-metadata.json': pbeMeta,
     '16.23/cdragon/tft/en_us.json': tftJson(),
+    'pbe/cdragon/tft/en_us.json': samePbe(),
     '16.23/plugins/rcp-be-lol-game-data/global/default/v1/companions.json': companions,
     '16.23/plugins/rcp-be-lol-game-data/global/default/v1/tftmapskins.json': mapSkins,
     '16.23/plugins/rcp-be-lol-game-data/global/default/v1/tftdamageskins.json': damageSkins,
@@ -21,48 +44,92 @@ function upstream(extra = {}) {
   });
 }
 
-test('buildSite pins every download to the latest patch and writes index + meta', async (t) => {
+async function build(t, fetch) {
   const outDir = await mkdtemp(join(tmpdir(), 'tft-assets-'));
   t.after(() => rm(outDir, { recursive: true, force: true }));
-  const { fetch, calls } = upstream();
-
   const meta = await buildSite({ fetch, outDir, now: new Date('2026-12-01T00:00:00Z') });
-
-  assert.equal(meta.version, '16.23');
-  assert.ok(calls.slice(1).every((c) => c.url.includes('/16.23/')), 'a download was not pinned to 16.23');
   const index = JSON.parse(await readFile(join(outDir, 'data', 'index.json'), 'utf8'));
   const written = JSON.parse(await readFile(join(outDir, 'data', 'meta.json'), 'utf8'));
+  return { meta, index, written };
+}
+
+test('live set wins while the PBE runs the same set, pinned to the live patch', async (t) => {
+  const { fetch, calls } = upstream();
+  const { meta, index, written } = await build(t, fetch);
+
+  assert.equal(meta.channel, 'live');
+  assert.equal(meta.set.number, 18);
+  const liveDownloads = calls.filter((c) => !c.url.includes('/pbe/') && !c.url.includes('/latest/'));
+  assert.ok(liveDownloads.every((c) => c.url.includes('/16.23/')), 'a live download was not pinned to 16.23');
+  assert.ok(index.entries.find((e) => e.id === 'TFT18_KaiSa').images[0].url.includes('/16.23/'));
   assert.equal(index.entries.length, meta.count);
-  assert.deepEqual(written, { version: '16.23', set: { number: 18, name: 'Set10', mutator: 'TFTSet18' }, builtAt: '2026-12-01T00:00:00.000Z', count: meta.count });
+  assert.deepEqual(written, {
+    version: '16.23', channel: 'live', pbeBuild: pbeMeta.version,
+    set: { number: 18, name: 'Set10', mutator: 'TFTSet18' }, builtAt: '2026-12-01T00:00:00.000Z', count: meta.count,
+  });
 });
 
-test('buildSite fails loudly when Community Dragon is down', async () => {
+test('PBE set is shown when the PBE runs a higher set than live', async (t) => {
+  const { fetch } = upstream({ 'pbe/cdragon/tft/en_us.json': newerPbe() });
+  const { meta, index } = await build(t, fetch);
+
+  assert.equal(meta.channel, 'pbe');
+  assert.equal(meta.version, '16.23', 'live patch still recorded for the cron');
+  assert.equal(meta.set.number, 19);
+  const lux = index.entries.find((e) => e.id === 'TFT19_Lux');
+  assert.match(lux.images[0].url, /communitydragon\.org\/pbe\/game\//);
+  assert.ok(!index.entries.some((e) => e.id === 'TFT18_KaiSa'), 'live set mixed into the PBE set');
+  assert.match(index.entries.find((e) => e.id === 'littlelegend:13019').images[0].url, /\/16\.23\//, 'cosmetics should stay on live');
+});
+
+test('a PBE that is down falls back to the live set instead of failing the build', async (t) => {
+  const { fetch } = upstream({ 'pbe/content-metadata.json': new Error('ECONNRESET') });
+  const { meta } = await build(t, fetch);
+  assert.equal(meta.channel, 'live');
+  assert.equal(meta.pbeBuild, null);
+});
+
+test('buildSite fails loudly when the live data is down', async () => {
   const { fetch } = upstream({ '16.23/cdragon/tft/en_us.json': 503 });
   await assert.rejects(buildSite({ fetch, outDir: join(tmpdir(), 'unused') }), /en_us\.json answered 503/);
 });
 
 const site = 'https://tft-assets.example';
 const hook = 'https://api.vercel.com/v1/integrations/deploy/hook-id';
+const deployedMeta = (over = {}) => ({ [`${site}/data/meta.json`]: { version: '16.23', pbeBuild: pbeMeta.version, ...over } });
 
-test('rebuild does nothing when the site already has the latest patch', async () => {
-  const { fetch, calls } = upstream({ [`${site}/data/meta.json`]: { version: '16.23' } });
-  assert.deepEqual(await checkAndRebuild({ fetch, siteOrigin: site, deployHookUrl: hook }), { rebuilt: false, deployed: '16.23', latest: '16.23' });
+test('rebuild does nothing when live patch and PBE build are unchanged', async () => {
+  const { fetch, calls } = upstream(deployedMeta());
+  assert.deepEqual(await checkAndRebuild({ fetch, siteOrigin: site, deployHookUrl: hook }), { rebuilt: false, reason: 'up to date' });
   assert.ok(!calls.some((c) => c.method === 'POST'));
 });
 
-test('rebuild calls the Deploy Hook once when the patch changed', async () => {
-  const { fetch, calls } = upstream({ [`${site}/data/meta.json`]: { version: '16.22' }, [hook]: {} });
-  assert.deepEqual(await checkAndRebuild({ fetch, siteOrigin: site, deployHookUrl: hook }), { rebuilt: true, deployed: '16.22', latest: '16.23' });
+test('rebuild calls the Deploy Hook once when the live patch changed', async () => {
+  const { fetch, calls } = upstream({ ...deployedMeta({ version: '16.22' }), [hook]: {} });
+  assert.deepEqual(await checkAndRebuild({ fetch, siteOrigin: site, deployHookUrl: hook }), { rebuilt: true, reason: 'live patch 16.22 -> 16.23' });
   assert.deepEqual(calls.filter((c) => c.method === 'POST').map((c) => c.url), [hook]);
+});
+
+test('rebuild calls the Deploy Hook when a new PBE build appears', async () => {
+  const { fetch } = upstream({ ...deployedMeta({ pbeBuild: '16.24.8400000+branch.main.content.beta' }), [hook]: {} });
+  const result = await checkAndRebuild({ fetch, siteOrigin: site, deployHookUrl: hook });
+  assert.equal(result.rebuilt, true);
+  assert.match(result.reason, /^PBE build/);
+});
+
+test('rebuild ignores a PBE that is down', async () => {
+  const { fetch, calls } = upstream({ ...deployedMeta(), 'pbe/content-metadata.json': 503 });
+  assert.equal((await checkAndRebuild({ fetch, siteOrigin: site, deployHookUrl: hook })).rebuilt, false);
+  assert.ok(!calls.some((c) => c.method === 'POST'));
 });
 
 test('rebuild treats a site with no meta.json as out of date', async () => {
   const { fetch } = upstream({ [hook]: {} });
-  assert.equal((await checkAndRebuild({ fetch, siteOrigin: site, deployHookUrl: hook })).rebuilt, true);
+  assert.deepEqual(await checkAndRebuild({ fetch, siteOrigin: site, deployHookUrl: hook }), { rebuilt: true, reason: 'site has no meta.json' });
 });
 
 test('rebuild reports a failed Deploy Hook instead of claiming success', async () => {
-  const { fetch } = upstream({ [`${site}/data/meta.json`]: { version: '16.22' }, [hook]: 500 });
+  const { fetch } = upstream({ ...deployedMeta({ version: '16.22' }), [hook]: 500 });
   await assert.rejects(checkAndRebuild({ fetch, siteOrigin: site, deployHookUrl: hook }), /Deploy Hook answered 500/);
 });
 

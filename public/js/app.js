@@ -157,7 +157,9 @@ async function main() {
 
   state.entries = data.entries;
   state.byId = new Map(data.entries.map((e) => [e.id, e]));
-  $('status').textContent = `Set ${data.set.number} · patch ${data.version} · updated ${new Date(data.builtAt).toLocaleDateString()}`;
+  const pbe = data.channel === 'pbe';
+  $('status').textContent = `Set ${data.set.number}${pbe ? ' (PBE)' : ''} · live patch ${data.version} · updated ${new Date(data.builtAt).toLocaleDateString()}`;
+  $('pbe-banner').hidden = !pbe;
 
   $('query').addEventListener('input', () => {
     state.query = $('query').value;

@@ -30,6 +30,16 @@ a { color: var(--accent); }
 header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 h1 { margin: 0; font-size: 24px; color: var(--accent); }
 
+.banner {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #a16207;
+  border-radius: 8px;
+  background: #422006;
+  color: #fde68a;
+}
+.banner[hidden] { display: none; }
+
 .controls { position: sticky; top: 0; z-index: 1; padding: 12px 0; background: var(--bg); }
 
 #query {
