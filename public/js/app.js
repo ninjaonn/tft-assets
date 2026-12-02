@@ -157,9 +157,10 @@ async function main() {
 
   state.entries = data.entries;
   state.byId = new Map(data.entries.map((e) => [e.id, e]));
-  const pbe = data.channel === 'pbe';
-  $('status').textContent = `Set ${data.set.number}${pbe ? ' (PBE)' : ''} · live patch ${data.version} · updated ${new Date(data.builtAt).toLocaleDateString()}`;
-  $('pbe-banner').hidden = !pbe;
+  const source = { pbe: ' (PBE)', ddragon: ` (Data Dragon ${data.ddragonVersion})` }[data.channel] ?? '';
+  $('status').textContent = `Set ${data.set.number}${source} · live patch ${data.version} · updated ${new Date(data.builtAt).toLocaleDateString()}`;
+  $('pbe-banner').hidden = data.channel !== 'pbe';
+  $('ddragon-banner').hidden = data.channel !== 'ddragon';
 
   $('query').addEventListener('input', () => {
     state.query = $('query').value;

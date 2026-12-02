@@ -64,6 +64,25 @@ export const damageSkins = [
   { itemId: 33003, name: 'Abyssal Chasm', description: '', groupName: '', rarity: 'Epic', level: 3, loadoutsIcon: '/lol-game-data/assets/ASSETS/Loadouts/TFTDamageSkins/boom_abyssal_chasm_3.png' },
 ];
 
+/** Data Dragon tft-*.json files (Set 19.1 format) whose ids carry set number `set`. */
+export function ddragonFiles(set) {
+  const img = (group, full, extra = {}) => ({ full, group, ...extra });
+  const data = (entries) => ({ type: 'tft', version: '16.23.1', data: Object.fromEntries(entries.map((e) => [e.id, e])) });
+  return {
+    champion: data([
+      { id: `DA_${set}_Ahri`, name: 'Ahri', tier: 4, cost: 4, image: img('tft-champion', `DA_${set}_Ahri_Splash.png`, { icon: `DA_${set}_Ahri.png` }) },
+      { id: `DA_Ashe${set}`, name: 'Ashe', tier: 1, cost: 1, image: img('tft-champion', `DA_Ashe${set}_Splash.png`, { icon: `DA_Ashe${set}.png` }) },
+      { id: 'DA_17_Leftover', name: 'Leftover', tier: 1, cost: 1, image: img('tft-champion', 'DA_17_Leftover.png') },
+    ]),
+    trait: data([{ id: `DA_Arcanist${set}`, name: 'Arcanist', image: img('tft-trait', `DA_Arcanist${set}.png`) }]),
+    item: data([{ id: 'DA_BFSword', name: 'B.F. Sword', image: img('tft-item', 'DA_BFSword.png') }]),
+    augments: data([
+      { id: 'DA_18_FOURcing', name: 'FOURcing', description: 'Gain a random 4-cost champion.', image: img('tft-augment', 'DA_18_FOURcing.png') },
+      { id: 'DA_GlassCannon', name: 'Glass Cannon', description: 'Your team deals 13% more <b>damage</b>.', image: img('tft-augment', 'DA_GlassCannon.png') },
+    ]),
+  };
+}
+
 /** A fetch that answers from a URL -> body map and records every call. */
 export function fakeFetch(routes) {
   const calls = [];
