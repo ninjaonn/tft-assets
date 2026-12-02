@@ -112,8 +112,11 @@ test('Data Dragon set is shown when only Data Dragon has the new set', async (t)
   assert.deepEqual(ahri.images.map((i) => [i.label, i.url]), [
     ['Square', 'https://ddragon.leagueoflegends.com/cdn/16.23.1/img/tft-champion/DA_19_Ahri.png'],
     ['Splash', 'https://ddragon.leagueoflegends.com/cdn/16.23.1/img/tft-champion/DA_19_Ahri_Splash.png'],
+    ['Skin splash', 'https://raw.communitydragon.org/16.23/plugins/rcp-be-lol-game-data/global/default/assets/characters/ahri/skins/skin97/images/ahri_splash_centered_97.skins_ahri_skin97.jpg'],
   ]);
-  assert.deepEqual(ahri.details, [['Cost', 4]]);
+  assert.deepEqual(ahri.details, [['Cost', 4], ['Splash art', 'K/DA FIRESTARTER Ahri']]);
+  const ashe = index.entries.find((e) => e.id === 'DA_Ashe19');
+  assert.deepEqual(ashe.images.map((i) => i.label), ['Square', 'Splash'], 'a champion with TFT-only art gets no skin splash');
   assert.ok(!index.entries.some((e) => e.id === 'TFT18_KaiSa'), 'Community Dragon set mixed into the Data Dragon set');
   assert.ok(!index.entries.some((e) => e.id === 'DA_18_FOURcing'), 'augment from the old set kept');
   assert.equal(index.entries.find((e) => e.id === 'DA_GlassCannon').desc, 'Your team deals 13% more damage.');
